@@ -1,15 +1,19 @@
-// Dev tool: capture screenshots of the phone UI and the Strata UI
-// (used for the README). Needs a Chromium-family browser and a
-// playwright-core installation (any path; see PLAYWRIGHT_CORE env).
+// Dev tool: capture the README screenshot of the Strata UI at a phone
+// viewport. Needs a Chromium-family browser and a playwright-core
+// installation (any path; see PLAYWRIGHT_CORE env).
 //
-//   node tools/screenshot.cjs [remoteUrl] [strataUrl]
+//   node tools/screenshot.cjs <strataUrl>
 //
 // PLAYWRIGHT_CORE=/path/to/playwright-core  BROWSER=/path/to/msedge.exe
 const pwPath = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const { chromium } = require(pwPath);
+const path = require('path');
 
-const REMOTE = process.argv[2] || 'http://127.0.0.1:8765/';
-const STRATA = process.argv[3];
+const STRATA = process.argv[2];
+if (!STRATA) {
+  console.error('usage: node tools/screenshot.cjs <strataUrl>');
+  process.exit(1);
+}
 
 (async () => {
   const browser = await chromium.launch({
@@ -22,17 +26,10 @@ const STRATA = process.argv[3];
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
-  await page.goto(REMOTE, { waitUntil: 'load' });
-  await page.waitForTimeout(1200);
-  const path = require('path');
-  const out = (name) => path.join(__dirname, '..', 'docs', name);
-  await page.screenshot({ path: out('screenshot-remote.png') });
-  console.log('saved', out('screenshot-remote.png'));
-  if (STRATA) {
-    await page.goto(STRATA, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(9000);
-    await page.screenshot({ path: out('screenshot-strata-phone.png') });
-    console.log('saved', out('screenshot-strata-phone.png'));
-  }
+  await page.goto(STRATA, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(9000);
+  const out = path.join(__dirname, '..', 'docs', 'screenshot-strata-phone.png');
+  await page.screenshot({ path: out });
+  console.log('saved', out);
   await browser.close();
 })().catch((e) => { console.error('screenshot failed:', e.message); process.exit(1); });

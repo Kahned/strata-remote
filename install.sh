@@ -2,7 +2,8 @@
 # ============================================================
 #  Strata Remote - one-command setup (Linux / macOS)
 #  The Strata app proxy works on any platform with Python 3.
-#  The phone remote (mouse/keyboard/media keys) is Windows-only.
+#  (Window-token recovery is currently Windows-only; on other
+#   platforms the proxy runs read-only until that is added.)
 # ============================================================
 cd "$(dirname "$0")" || exit 1
 
@@ -19,6 +20,5 @@ else
 fi
 
 echo "Using $($PY --version 2>&1)"
-echo "Note: phone remote control is Windows-only; the Strata app proxy runs here."
 echo
 exec "$PY" server.py

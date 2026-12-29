@@ -1,22 +1,18 @@
 # Strata Remote
 
 **Use [Strata](https://github.com/Niko1221/Strata) from your phone.** The real Strata
-app — same chats, same history, same model — in your pocket, plus a phone remote for
-media keys and mouse on Windows. Everything stays on your local network: no cloud,
-no relay, no external dependencies (Python standard library only).
+app — same chats, same history, same model — in your pocket. Everything stays on
+your local network: no cloud, no relay, no pixel mirroring, no external
+dependencies (Python standard library only).
 
-| Strata on a phone | Phone remote (Windows) |
-|---|---|
-| ![Strata on phone](docs/screenshot-strata-phone.png) | ![Remote controls](docs/screenshot-remote.png) |
+![Strata on a phone](docs/screenshot-strata-phone.png)
 
 ## What you get
 
 - **The real Strata UI on your phone** — served from your own PC through a small
-  local proxy, not a pixel mirror. Crisp, touch-friendly, live-streaming answers.
+  local proxy. Crisp, touch-friendly, live-streaming answers.
 - **Shared history** — a conversation started on the phone is the same conversation
   on the desktop. One store, two devices.
-- **Phone remote (Windows)** — play/pause, next/previous, volume, mute, a real
-  touchpad (drag to move, tap to click, right-click) and lock workstation.
 - **One-time pairing** — each device enters an access key once; afterwards it just works.
 
 ## Quick start (Windows)
@@ -28,8 +24,8 @@ no relay, no external dependencies (Python standard library only).
    `strata-key.txt`).
 4. On your phone, same Wi-Fi: open the URL, paste the key once. **Done.**
 
-Linux / macOS: `sh install.sh` — the Strata proxy works on any platform; the
-phone-remote input (mouse/keyboard/media) is Windows-only.
+Linux / macOS: `sh install.sh` — the proxy works on any platform with Python 3
+(window-token recovery is currently Windows-only; see the roadmap).
 
 Stop with `stop-server.bat` (it only ever touches the Strata Remote process),
 or Ctrl+C in its console. Start again with `start-server.bat` or `install.bat`.
@@ -77,7 +73,7 @@ Pull requests welcome, especially:
 - **Linux token recovery** via `/proc/<pid>/environ` (Strata deletes the token from
   its own environment at startup, but the kernel's copy of the exec-time environment
   survives — a much simpler read than the Windows memory walk).
-- **macOS** support (token recovery + remote input).
+- **macOS** support (token recovery).
 - QR-code pairing (scan instead of type).
 - Upstream integration: a first-class "LAN / phone mode" in Strata itself. The
   architecture doc doubles as the proposal.

@@ -25,7 +25,7 @@ if errorlevel 1 (
   echo      ^(Re-run this file as administrator to add the rule automatically.^)
 ) else (
   netsh advfirewall firewall delete rule name="Strata Remote" >nul 2>nul
-  netsh advfirewall firewall add rule name="Strata Remote" dir=in action=allow protocol=TCP localport=8765-8766 profile=private >nul 2>nul
+  netsh advfirewall firewall add rule name="Strata Remote" dir=in action=allow protocol=TCP localport=8766 profile=private >nul 2>nul
   echo Firewall rule "Strata Remote" added for private networks.
 )
 

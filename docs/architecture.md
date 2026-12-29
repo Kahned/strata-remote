@@ -5,12 +5,8 @@ Written so a contributor (or the Strata author) can audit or upstream it.
 
 ## Shape of the system
 
-One Python process (standard library only), two listeners:
-
-| Port | Role |
-|---|---|
-| `8765` | Phone remote: serves the remote UI, executes Windows input actions (`/cmd`) |
-| `8766` | Strata proxy: key-gated transparent reverse proxy to Strata's app server |
+One Python process (standard library only), one listener on port **8766**: a
+key-gated transparent reverse proxy to Strata's app server.
 
 Discovery: the Strata desktop shell starts a Node "app host"
 (`host/server/index.mjs`) on a **random loopback port** each launch. The proxy finds
@@ -96,8 +92,7 @@ secure-context-only API for ids (or detect and degrade).
 
 | File | Role |
 |---|---|
-| `server.py` | Both listeners, discovery, token recovery, proxy, polyfill, gate |
-| `index.html` | Phone remote UI (transport keys, volume, touchpad, lock) |
+| `server.py` | The proxy: discovery, token recovery, gate, polyfill, streaming |
 | `find-host-token.py` | Windows memory scan + probe validation for the window token |
 | `install.bat` / `install.sh` | One-command setup (firewall rule on Windows, proxy-only elsewhere) |
 | `start-server.bat` / `stop-server.bat` | Run / stop (stop is port-scoped: it can never kill unrelated processes) |

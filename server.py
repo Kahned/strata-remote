@@ -1,20 +1,24 @@
-"""Strata Remote — one process, two listeners.
+"""Strata Remote — put the Strata app on your phone over your local network.
 
-  :8765  the remote control page (media keys, volume, touchpad, lock)
-  :8766  a key-gated transparent proxy to Strata's own app server (node host),
-         so a phone on the LAN can use the real Strata UI — same chats, same
-         tasks — instead of a separate standalone UI.
+A single, key-gated reverse proxy to Strata's own app server (the Node "app
+host" that listens on a random loopback port), so a phone on the same Wi-Fi
+can use the real Strata UI — same chats, same history — with no cloud relay
+and no pixel mirroring.
 
-The Strata host listens on 127.0.0.1 on a port it picks at startup, and runs
-in "strict" mode: /api writes need a launch token that only the desktop
-window holds. This server finds the host, recovers the token from the host
-process memory (find-host-token.py), and injects it so the proxied UI can
-read and write like the desktop app does.
+The server:
+  * discovers the Strata app host (PID + port) and re-discovers it after
+    Strata restarts,
+  * recovers Strata's launch token (find-host-token.py) so the proxied
+    session is fully authorized, without weakening Strata's guard for
+    anybody else,
+  * streams responses incrementally so answers appear live on the phone,
+  * injects a tiny secure-context polyfill into served pages (the app's
+    crypto.randomUUID use breaks non-localhost origins),
+  * gates access with a per-device pairing key (strata-key.txt).
 
-Run:  python server.py        (Strata must be running for the proxy part)
+Run:  python server.py        (Strata must be running)
 Stop: close this window, or stop-server.bat
 """
-import ctypes
 import http.client
 import json
 import os
@@ -29,69 +33,12 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-PORT = 8765
-STRATA_PROXY_PORT = 8766
+PORT = 8766
 ROOT = Path(__file__).parent
 TOKEN_FILE = ROOT / "host-token.txt"
 KEY_FILE = ROOT / "strata-key.txt"
 
 IS_WINDOWS = sys.platform == "win32"
-# The phone remote drives Windows input APIs. The Strata proxy is plain HTTP
-# and works on any platform; on Linux/macOS this server runs proxy-only.
-user32 = ctypes.windll.user32 if IS_WINDOWS else None
-
-# Virtual key codes (Windows)
-VK = {
-    "play": 0xB3,   # VK_MEDIA_PLAY_PAUSE
-    "next": 0xB0,   # VK_MEDIA_NEXT_TRACK
-    "prev": 0xB1,   # VK_MEDIA_PREV_TRACK
-    "stop": 0xB2,   # VK_MEDIA_STOP
-    "vol_up": 0xAF,
-    "vol_down": 0xAE,
-    "mute": 0xAD,
-}
-
-KEYEVENTF_KEYUP = 0x0002
-MOUSEEVENTF_MOVE = 0x0001
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-MOVE_GAIN = 2.5
-
-
-def press_key(action: str) -> None:
-    if not user32:
-        raise RuntimeError("remote control needs Windows")
-    vk = VK[action]
-    user32.keybd_event(vk, 0, 0, 0)
-    user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
-
-
-def lock_workstation() -> None:
-    if not user32:
-        raise RuntimeError("remote control needs Windows")
-    user32.LockWorkStation()
-
-
-def move_mouse(dx: float, dy: float) -> None:
-    if not user32:
-        raise RuntimeError("remote control needs Windows")
-    user32.mouse_event(MOUSEEVENTF_MOVE, int(dx * MOVE_GAIN), int(dy * MOVE_GAIN), 0, 0)
-
-
-def click_at(nx: float, ny: float, right: bool = False) -> None:
-    if not user32:
-        raise RuntimeError("remote control needs Windows")
-    w = user32.GetSystemMetrics(0)
-    h = user32.GetSystemMetrics(1)
-    user32.SetCursorPos(int(nx * (w - 1)), int(ny * (h - 1)))
-    if right:
-        user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-        user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-    else:
-        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
 
 def lan_ip() -> str:
@@ -103,77 +50,6 @@ def lan_ip() -> str:
         return "127.0.0.1"
     finally:
         s.close()
-
-
-# --------------------------------------------------------------------------
-# :8765 — the remote control page
-# --------------------------------------------------------------------------
-class QuietHandlerMixin:
-    """Stops the console filling with tracebacks when a phone abandons a
-    request mid-stream (WinError 10053/10054). Nothing is broken — the client
-    just went away."""
-
-    def handle_one_request(self):
-        try:
-            super().handle_one_request()
-        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
-            self.close_connection = True
-        except http.client.HTTPException as exc:
-            # Last-resort net: never let a stream quirk print a traceback.
-            print(f"Strata proxy: stream error ({exc.__class__.__name__}).", flush=True)
-            self.close_connection = True
-
-
-class Handler(QuietHandlerMixin, BaseHTTPRequestHandler):
-    def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        if self.path in ("/", "/index.html"):
-            self._send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
-        elif self.path == "/status":
-            self._send(200, b'{"ok": true}')
-        else:
-            self._send(404, b'{"error": "not found"}')
-
-    def do_POST(self):
-        if self.path != "/cmd":
-            self._send(404, b'{"error": "not found"}')
-            return
-        if not IS_WINDOWS:
-            self._send(501, b'{"error": "phone remote control is Windows-only; '
-                            b'the Strata proxy still works on this platform"}')
-            return
-        try:
-            length = int(self.headers.get("Content-Length", 0))
-            data = json.loads(self.rfile.read(length) or b"{}")
-            action = data.get("action", "")
-            if action in VK:
-                press_key(action)
-            elif action == "lock":
-                lock_workstation()
-            elif action == "move":
-                move_mouse(float(data.get("dx", 0)), float(data.get("dy", 0)))
-            elif action == "click":
-                click_at(float(data.get("x", 0.5)), float(data.get("y", 0.5)),
-                         right=bool(data.get("right", False)))
-            elif action == "rclick":
-                user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-                user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-            else:
-                self._send(400, b'{"error": "unknown action"}')
-                return
-            self._send(200, b'{"ok": true}')
-        except Exception as exc:  # noqa: BLE001
-            self._send(500, json.dumps({"error": str(exc)}).encode())
-
-    def log_message(self, fmt, *args):
-        pass
 
 
 # --------------------------------------------------------------------------
@@ -283,7 +159,7 @@ def strata_key() -> str:
 
 
 # --------------------------------------------------------------------------
-# :8766 — the Strata proxy
+# The proxy
 # --------------------------------------------------------------------------
 GATE_COOKIE = "strata_key"
 
@@ -312,6 +188,7 @@ SECURE_CONTEXT_POLYFILL = (
     "return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);};}"
     "</script>"
 )
+
 _GATE_TEMPLATE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -342,6 +219,7 @@ def gate_form(error: bool = False) -> bytes:
     err = '<span class="err"> That key was rejected.</span>' if error else ""
     return _GATE_TEMPLATE.replace("__ERR__", err).encode()
 
+
 NOT_RUNNING_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -357,6 +235,22 @@ NOT_RUNNING_PAGE = """<!doctype html>
 <p>Start the Strata app on this PC, then refresh this page.</p></div>
 </body></html>
 """
+
+
+class QuietHandlerMixin:
+    """Stops the console filling with tracebacks when a phone abandons a
+    request mid-stream (WinError 10053/10054). Nothing is broken — the client
+    just went away."""
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+        except http.client.HTTPException as exc:
+            # Last-resort net: never let a stream quirk print a traceback.
+            print(f"Strata proxy: stream error ({exc.__class__.__name__}).", flush=True)
+            self.close_connection = True
 
 
 class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
@@ -497,6 +391,28 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
         ctype = next((v for k, v in raw_headers if k.lower() == "content-type"), "")
         cencoding = next((v for k, v in raw_headers if k.lower() == "content-encoding"), "")
 
+        # The app bundle gates chat writes on a loopback-only origin regex;
+        # widen it in the JavaScript we serve so LAN phones can send.
+        js = None
+        if ("javascript" in ctype or self.path.endswith(".js")) and not cencoding:
+            try:
+                js = resp.read(8 << 20)
+            except (OSError, http.client.HTTPException):
+                js = None
+
+        # HTML pages get the secure-context polyfill injected. (The optional
+        # token meta injection is off by default: with the meta present the
+        # app believes it is the signed-in desktop window and takes window-only
+        # code paths a plain browser cannot complete. Header injection below
+        # covers authentication either way. STRATA_REMOTE_META=1 re-enables it.)
+        html = None
+        inject_meta = os.environ.get("STRATA_REMOTE_META", "0") != "0"
+        if "text/html" in ctype and not cencoding:
+            try:
+                html = resp.read(4 << 20)
+            except (OSError, http.client.HTTPException):
+                html = None
+
         # Stale token (Strata restarted)? Recover once and retry.
         if resp.status == 403 and not retried and token:
             try:
@@ -520,33 +436,6 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(snippet)
             return
-
-        # The app's client gates chat writes by origin hostname: its bundle
-        # contains a loopback-only regex (localhost|127.x|::1), so a phone on
-        # the LAN silently refuses to send. We serve its JavaScript anyway, so
-        # widen that one regex to private LAN ranges in the served bytes. The
-        # host-side guard (token auth) still applies to every request.
-        # Strata's files on disk are never modified.
-        js = None
-        if ("javascript" in ctype or self.path.endswith(".js")) and not cencoding:
-            try:
-                js = resp.read(8 << 20)
-            except (OSError, http.client.HTTPException):
-                js = None
-
-        # HTML pages can get the token meta injected so the app's own JS signs
-        # its writes. Off by default: with the meta present the app believes it
-        # is the signed-in desktop window and takes window-only code paths that
-        # a plain browser cannot complete. Server-side header injection below
-        # covers authentication for every request either way.
-        # (Set STRATA_REMOTE_META=1 to re-enable injection.)
-        html = None
-        inject_meta = os.environ.get("STRATA_REMOTE_META", "0") != "0"
-        if "text/html" in ctype and not cencoding:
-            try:
-                html = resp.read(4 << 20)
-            except (OSError, http.client.HTTPException):
-                html = None
 
         if js is not None:
             text = js.decode("utf-8", "replace")
@@ -657,17 +546,14 @@ def warmup() -> None:
 
 
 def main() -> None:
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    proxy = ThreadingHTTPServer(("0.0.0.0", STRATA_PROXY_PORT), StrataProxyHandler)
-    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), StrataProxyHandler)
     threading.Thread(target=warmup, daemon=True).start()
 
     ip = lan_ip()
     key = strata_key()
     print("Strata Remote")
-    print(f"  Remote controls :  http://{ip}:{PORT}")
-    print(f"  Strata UI       :  http://{ip}:{STRATA_PROXY_PORT}")
-    print(f"  Strata UI access key (once per device): {key}")
+    print(f"  Strata UI :  http://{ip}:{PORT}")
+    print(f"  Access key (once per device): {key}")
     print("  Same Wi-Fi required. Press Ctrl+C to stop.")
     try:
         server.serve_forever()
@@ -675,11 +561,7 @@ def main() -> None:
         pass
     finally:
         server.server_close()
-        proxy.server_close()
 
 
 if __name__ == "__main__":
-    if not IS_WINDOWS:
-        print("Note: phone remote control (mouse/keyboard/media keys) is Windows-only.")
-        print("      The Strata app proxy will run normally on this platform.")
     main()
