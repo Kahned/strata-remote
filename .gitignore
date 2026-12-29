@@ -1,0 +1,6 @@
+# secrets - generated on first run, never commit
+strata-key.txt
+host-token.txt
+
+__pycache__/
+*.pyc

@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#15171c">
+<title>Strata Remote</title>
+<style>
+  :root {
+    --bg: #15171c;
+    --panel: #1e222a;
+    --key: #272c36;
+    --key-edge: #313847;
+    --ink: #ece9e2;
+    --ink-dim: #8b91a0;
+    --amber: #e8a33d;
+    --red: #d95f46;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex;
+    justify-content: center;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .remote {
+    width: 100%;
+    max-width: 380px;
+    min-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* header: strata mark + name + connection light */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mark { display: flex; flex-direction: column; gap: 3px; }
+  .mark i {
+    display: block;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ink-dim);
+  }
+  .mark i:nth-child(1) { width: 22px; }
+  .mark i:nth-child(2) { width: 16px; background: var(--amber); }
+  .mark i:nth-child(3) { width: 10px; }
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    margin: 0;
+    flex: 1;
+  }
+  .led {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--amber);
+    box-shadow: 0 0 8px var(--amber);
+    transition: background .3s, box-shadow .3s;
+  }
+  .led.off { background: #4a4f5a; box-shadow: none; }
+  .led.bad { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .strata-link {
+    font-size: 12px;
+    color: var(--amber);
+    text-decoration: none;
+    border: 1px solid var(--key-edge);
+    border-radius: 999px;
+    padding: 5px 12px;
+    white-space: nowrap;
+  }
+  .strata-link:active { filter: brightness(1.3); }
+
+  /* transport */
+  .transport {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    background: var(--panel);
+    border-radius: 18px;
+    padding: 18px 12px;
+  }
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: var(--key);
+    border: 1px solid var(--key-edge);
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  button:active { transform: scale(0.96); filter: brightness(1.15); }
+  .key-sm {
+    width: 58px; height: 58px;
+    font-size: 20px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+  }
+  .key-play {
+    width: 84px; height: 84px;
+    font-size: 28px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    border: 1px solid var(--key-edge);
+    box-shadow: 0 4px 14px rgba(0,0,0,.4);
+  }
+  .key-play.playing { color: var(--amber); border-color: var(--amber); }
+
+  /* volume row */
+  .vol {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+  }
+  .vol button {
+    height: 56px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  /* touchpad */
+  .pad {
+    flex: 1;
+    min-height: 170px;
+    background: var(--panel);
+    border-radius: 18px;
+    position: relative;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .pad .hint {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--ink-dim);
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  .pad.used .hint { opacity: 0; }
+  .pad .right-click {
+    position: absolute;
+    right: 12px; bottom: 12px;
+    width: 76px; height: 40px;
+    font-size: 13px;
+    border-radius: 10px;
+    z-index: 2;
+  }
+
+  /* lock */
+  .lock-row { display: flex; justify-content: center; }
+  .lock-row button {
+    padding: 10px 26px;
+    font-size: 13px;
+    letter-spacing: 0.05em;
+    color: var(--ink-dim);
+    background: transparent;
+    border-color: var(--key-edge);
+  }
+  .lock-row button:active { color: var(--red); border-color: var(--red); }
+
+  /* toast */
+  .toast {
+    position: fixed;
+    left: 50%; bottom: 26px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--key);
+    border: 1px solid var(--key-edge);
+    color: var(--ink);
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="remote">
+  <header>
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <h1>Strata Remote</h1>
+    <a class="strata-link" id="strataLink" href="#">Open Strata</a>
+    <span class="led" id="led" title="Connection"></span>
+  </header>
+
+  <section class="transport" aria-label="Playback">
+    <button class="key-sm" data-cmd="prev" aria-label="Previous track">&#9198;</button>
+    <button class="key-play" data-cmd="play" id="play" aria-label="Play or pause">&#9208;</button>
+    <button class="key-sm" data-cmd="next" aria-label="Next track">&#9197;</button>
+  </section>
+
+  <section class="vol" aria-label="Volume">
+    <button data-cmd="vol_up" data-repeat>Vol +</button>
+    <button data-cmd="mute">Mute</button>
+    <button data-cmd="vol_down" data-repeat>Vol &minus;</button>
+  </section>
+
+  <section class="pad" id="pad" aria-label="Touchpad">
+    <span class="hint">touchpad &mdash; drag to move, tap to click</span>
+    <button class="right-click" id="rightClick">Right click</button>
+  </section>
+
+  <div class="lock-row">
+    <button id="lock">Lock PC</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 1400);
+  }
+
+  function send(body) {
+    return fetch("/cmd", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+    });
+  }
+
+  /* --- simple buttons --- */
+  document.querySelectorAll("[data-cmd]").forEach(function (btn) {
+    var cmd = btn.dataset.cmd;
+
+    if (btn.hasAttribute("data-repeat")) {
+      // hold to repeat (volume rocker)
+      var timer = null;
+      function start(e) {
+        e.preventDefault();
+        send({ action: cmd }).catch(fail);
+        timer = setInterval(function () {
+          send({ action: cmd }).catch(fail);
+        }, 180);
+      }
+      function stop() { clearInterval(timer); timer = null; }
+      btn.addEventListener("pointerdown", start);
+      ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) {
+        btn.addEventListener(ev, stop);
+      });
+    } else {
+      btn.addEventListener("click", function () {
+        send({ action: cmd }).catch(fail);
+      });
+    }
+  });
+
+  /* --- touchpad --- */
+  var pad = document.getElementById("pad");
+  var active = false, moved = 0, lastX = 0, lastY = 0, downAt = 0;
+
+  pad.addEventListener("pointerdown", function (e) {
+    if (e.target.id === "rightClick") return;
+    active = true;
+    moved = 0;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    downAt = Date.now();
+    pad.setPointerCapture(e.pointerId);
+  });
+
+  pad.addEventListener("pointermove", function (e) {
+    if (!active) return;
+    var dx = e.clientX - lastX;
+    var dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 6) {
+      pad.classList.add("used");
+      send({ action: "move", dx: dx, dy: dy }).catch(fail);
+    }
+  });
+
+  pad.addEventListener("pointerup", function (e) {
+    if (!active) return;
+    active = false;
+    // quick tap without movement = left click; pad position maps onto the screen
+    if (moved <= 6 && Date.now() - downAt < 350) {
+      var r = pad.getBoundingClientRect();
+      var x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      var y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      send({ action: "click", x: x, y: y }).catch(fail);
+    }
+  });
+
+  document.getElementById("rightClick").addEventListener("click", function (e) {
+    e.stopPropagation();
+    send({ action: "rclick" }).catch(fail);
+    toast("Right click sent");
+  });
+
+  /* --- lock --- */
+  document.getElementById("lock").addEventListener("click", function () {
+    send({ action: "lock" }).catch(fail);
+    toast("Locking…");
+  });
+
+  /* --- Strata link (proxy runs on the next port) --- */
+  document.getElementById("strataLink").href =
+    "http://" + location.hostname + ":" + (Number(location.port || 80) + 1) + "/";
+
+  /* --- connection light --- */
+  var led = document.getElementById("led");
+  function check() {
+    fetch("/status").then(function (r) {
+      led.className = r.ok ? "led" : "led bad";
+    }).catch(function () { led.className = "led bad"; });
+  }
+  check();
+  setInterval(check, 4000);
+
+  function fail() {
+    toast("Can’t reach the PC");
+    led.className = "led bad";
+  }
+})();
+</script>
+</body>
+</html>
