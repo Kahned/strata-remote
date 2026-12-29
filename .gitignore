@@ -4,3 +4,7 @@ host-token.txt
 
 __pycache__/
 *.pyc
+
+# runtime log (auto-start mode has no console)
+strata-remote.log
+strata-remote.log.1

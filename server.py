@@ -37,6 +37,19 @@ PORT = 8766
 ROOT = Path(__file__).parent
 TOKEN_FILE = ROOT / "host-token.txt"
 KEY_FILE = ROOT / "strata-key.txt"
+LOG_FILE = ROOT / "strata-remote.log"
+
+# Running under pythonw (no console, e.g. the optional logon autostart task):
+# sys.stdout/sys.stderr are None, so log to a file instead of printing into
+# the void. Console mode (start-server.bat / python server.py) is unchanged.
+HEADLESS = sys.stdout is None
+if HEADLESS:
+    if LOG_FILE.exists() and LOG_FILE.stat().st_size > 1_000_000:
+        LOG_FILE.replace(LOG_FILE.with_name(LOG_FILE.name + ".1"))
+    _log = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = _log
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Strata Remote starting "
+          f"(no console — logging to {LOG_FILE.name}).", flush=True)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -546,7 +559,12 @@ def warmup() -> None:
 
 
 def main() -> None:
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), StrataProxyHandler)
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", PORT), StrataProxyHandler)
+    except OSError as exc:
+        print(f"Could not listen on port {PORT}: {exc} — is another Strata "
+              "Remote instance already running?", flush=True)
+        sys.exit(1)
     threading.Thread(target=warmup, daemon=True).start()
 
     ip = lan_ip()
@@ -554,7 +572,8 @@ def main() -> None:
     print("Strata Remote")
     print(f"  Strata UI :  http://{ip}:{PORT}")
     print(f"  Access key (once per device): {key}")
-    print("  Same Wi-Fi required. Press Ctrl+C to stop.")
+    print("  Same Wi-Fi required. " +
+          ("Stop with stop-server.bat." if HEADLESS else "Press Ctrl+C to stop."))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

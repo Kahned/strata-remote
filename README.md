@@ -30,6 +30,20 @@ Linux / macOS: `sh install.sh` — the proxy works on any platform with Python 3
 Stop with `stop-server.bat` (it only ever touches the Strata Remote process),
 or Ctrl+C in its console. Start again with `start-server.bat` or `install.bat`.
 
+### Auto-start at logon (optional)
+
+Don't want to start anything by hand? Run **`install-autostart.bat`** once.
+Strata Remote then starts silently in the background every time you log in to
+Windows — no window, no admin rights, no Strata integration; the only things it
+touches are its own folder and one entry in your Windows startup folder. Since
+there is no console, the startup info (phone URL + access key) and the request
+log go to **`strata-remote.log`** next to `server.py`. The proxy waits for
+Strata and picks it up whenever you open it — even after a Strata update that
+changes its port.
+
+Remove it again with **`uninstall-autostart.bat`** (removes the startup entry
+and stops the running instance).
+
 ## How it works (30-second version)
 
 - The server finds Strata's local app server on your PC and proxies it to your
@@ -63,8 +77,9 @@ Details, design decisions and the full troubleshooting history:
 |---|---|
 | Phone can't connect | Same Wi-Fi? URL typed with the `http://` prefix? Windows Firewall → allow Python (or re-run `install.bat` as administrator). |
 | "Not saved or sent" card | Reload the Strata page — the fix ships inside the served page. |
-| Address stopped working | Your PC's IP changed; the console always prints the current one. |
+| Address stopped working | Your PC's IP changed; the console (or `strata-remote.log` in auto-start mode) always prints the current one. |
 | Strata restarted | Nothing to do: the proxy re-finds Strata and re-recovers the token by itself (first request may pause ~30 s). |
+| No console window (auto-start) | Expected — `install-autostart.bat` runs it windowless. Everything it would print is in `strata-remote.log`; the key is also in `strata-key.txt`. |
 
 ## Roadmap / contributing
 
