@@ -53,6 +53,25 @@ if HEADLESS:
 
 IS_WINDOWS = sys.platform == "win32"
 
+# Windows: console child apps (powershell.exe, python.exe) must never create a
+# console window of their own. A windowless (pythonw) parent has no console to
+# share, so without this flag every discovery/scan spawn pops a new
+# focus-stealing terminal window. The constant does not exist on other
+# platforms, hence getattr with 0.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _console_python() -> str:
+    """python.exe even when running under pythonw, so spawned scripts behave
+    identically in console and headless mode (their output is piped either
+    way)."""
+    exe = sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.exists(alt):
+            return alt
+    return exe
+
 
 def lan_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -84,7 +103,8 @@ _PS_FIND_HOST = (
 def _ps_out(command: str) -> str:
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command", command],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30,
+                           creationflags=_NO_WINDOW)
         return r.stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
@@ -119,15 +139,33 @@ def _probe(port, token):
         return None
 
 
+def _port_alive(port) -> bool:
+    """Cheap TCP check: is something still listening on the cached port?"""
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=1):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 def ensure_host() -> bool:
     """Keep (re)discover the host. True when a host is listening."""
     with _host_lock:
         now = time.time()
-        if not _host["port"] or now - _host["found_at"] > 15:
-            _host["pid"], _host["port"] = discover_host()
-            _host["found_at"] = now
-            if not _host["port"]:
-                _host["token"] = None
+        if _host["port"]:
+            # A cached port that still accepts connections is still Strata.
+            # Only pay for PowerShell discovery when the port died (Strata
+            # restarted -> detected on the very next request) or it has not
+            # been re-validated for 5 minutes.
+            if _port_alive(_host["port"]) and now - _host["found_at"] < 300:
+                return True
+        elif now - _host["found_at"] < 15:
+            # Strata is absent; do not hammer discovery while the phone polls.
+            return False
+        _host["pid"], _host["port"] = discover_host()
+        _host["found_at"] = now
+        if not _host["port"]:
+            _host["token"] = None
         return _host["port"] is not None
 
 
@@ -146,9 +184,10 @@ def ensure_token(force: bool = False) -> bool:
             if _host["pid"] and IS_WINDOWS:
                 print("Recovering Strata window token (memory scan, ~30 s)...", flush=True)
                 try:
-                    subprocess.run([sys.executable, str(ROOT / "find-host-token.py"),
+                    subprocess.run([_console_python(), str(ROOT / "find-host-token.py"),
                                     str(_host["pid"])],
-                                   capture_output=True, timeout=600)
+                                   capture_output=True, timeout=600,
+                                   creationflags=_NO_WINDOW)
                 except Exception:  # noqa: BLE001
                     pass
                 token = TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else None
