@@ -238,21 +238,26 @@ SECURE_CONTEXT_POLYFILL = (
     "</script>"
 )
 
-# Controls that open a folder window on the PC running Strata are dead ends on
-# a phone: the dialog appears on the PC's screen, not the phone's. Strata hides
-# its own Skills folder button on non-localhost pages (pageIsOnThisComputer),
-# but the chat folder pill, the composer folder chip and the sidebar "Add a
-# workspace folder" button are not gated upstream, so on remote pages we hide
-# those three with injected CSS. Localhost pages are untouched. The hooks
-# (chat-folder-pill, folderchip, #app-sidebar .ws__head + the folder-plus icon
-# href) come from the app's own component tree and survive minification; the
-# icon href is not translated, so the sidebar rule is locale-independent.
+# Controls whose target is the PC are dead ends on a phone. Folder pickers open
+# a window on the PC's screen; the desktop window controls (minimize / maximize /
+# close) drive the shell over /api/shell/window, so from a phone they can put
+# the PC's window into a state it cannot leave, and close can quit the app on
+# the PC — and the close button overflows a phone-width title bar anyway. Strata
+# hides its own Skills folder button on non-localhost pages
+# (pageIsOnThisComputer), but the chat folder pill, the composer folder chip,
+# the sidebar "Add a workspace folder" button and the window controls are not
+# gated upstream, so on remote pages we hide those with injected CSS. Localhost
+# pages are untouched. The hooks (chat-folder-pill, folderchip, #app-sidebar
+# .ws__head + the folder-plus icon href, .window-titlebar__controls) come from
+# the app's own component tree and survive minification; the icon href is not
+# translated, so the sidebar rule is locale-independent.
 REMOTE_UI_ADJUST = """<script>
 (function () {
   try {
     if (/^(localhost|127(\\.\\d{1,3}){3}|\\[?::1\\])$/i.test(location.hostname)) return;
     var css = "button.chat-folder-pill,.folderchip{display:none!important}"
-      + "#app-sidebar .ws__head button:has(use[href*='#i-folder-plus']){display:none!important}";
+      + "#app-sidebar .ws__head button:has(use[href*='#i-folder-plus']){display:none!important}"
+      + ".window-titlebar__controls{display:none!important}";
     function srRemoteAdjust() {
       var s = document.getElementById("sr-remote-css");
       if (!s) {

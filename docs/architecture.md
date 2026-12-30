@@ -88,8 +88,10 @@ knows this: `folder-pick.ts` gates its Skills folder button behind
 `pageIsOnThisComputer()` (a loopback-only hostname test) and shows "Open Strata on
 that computer" instead. Three more controls are *not* gated upstream — the chat
 folder pill, the composer folder chip and the sidebar "Add a workspace folder"
-button — so the proxy injects a small script that hides exactly those three on
-non-localhost pages (CSS hooks from the app's component tree; the sidebar rule is
+button — so the proxy injects a small script that hides exactly those, plus the
+desktop window controls (minimize / maximize / close, which drive the PC's shell
+over `/api/shell/window` and overflow a phone-width title bar), on non-localhost
+pages (CSS hooks from the app's component tree; the sidebar rule is
 locale-independent because it keys off the icon href, not the translated title).
 An early proxy version widened Strata's loopback regex instead, which accidentally
 re-enabled the Skills button on phones; that widening was removed — the proxy no
