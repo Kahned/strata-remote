@@ -80,6 +80,22 @@ This is also the strongest argument for upstreaming: **any LAN or phone access t
 loopback-only web app hits this wall**, and the app could simply not depend on a
 secure-context-only API for ids (or detect and degrade).
 
+## Desktop-only controls on remote pages
+
+Folder pickers open a window **on the PC's screen** — useless (and confusing) from
+a phone, where the dialog appears on the PC nobody is looking at. Strata already
+knows this: `folder-pick.ts` gates its Skills folder button behind
+`pageIsOnThisComputer()` (a loopback-only hostname test) and shows "Open Strata on
+that computer" instead. Three more controls are *not* gated upstream — the chat
+folder pill, the composer folder chip and the sidebar "Add a workspace folder"
+button — so the proxy injects a small script that hides exactly those three on
+non-localhost pages (CSS hooks from the app's component tree; the sidebar rule is
+locale-independent because it keys off the icon href, not the translated title).
+An early proxy version widened Strata's loopback regex instead, which accidentally
+re-enabled the Skills button on phones; that widening was removed — the proxy no
+longer rewrites JavaScript at all. Workspaces are therefore created on the PC and
+used from the phone, which is also the intended Strata workflow.
+
 ## Deliberate non-goals
 
 - **No pixel mirroring.** The app already is a web app; proxying it beats streaming
@@ -92,7 +108,7 @@ secure-context-only API for ids (or detect and degrade).
 
 | File | Role |
 |---|---|
-| `server.py` | The proxy: discovery, token recovery, gate, polyfill, streaming |
+| `server.py` | The proxy: discovery, token recovery, gate, polyfill, remote-UI adjustments, streaming |
 | `find-host-token.py` | Windows memory scan + probe validation for the window token |
 | `install.bat` / `install.sh` | One-command setup (firewall rule on Windows, proxy-only elsewhere) |
 | `start-server.bat` / `stop-server.bat` | Run / stop (stop is port-scoped: it can never kill unrelated processes) |

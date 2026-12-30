@@ -13,7 +13,8 @@ The server:
     anybody else,
   * streams responses incrementally so answers appear live on the phone,
   * injects a tiny secure-context polyfill into served pages (the app's
-    crypto.randomUUID use breaks non-localhost origins),
+    crypto.randomUUID use breaks non-localhost origins), and hides the
+    desktop-only folder controls on pages opened from other devices,
   * gates access with a per-device pairing key (strata-key.txt).
 
 Run:  python server.py        (Strata must be running)
@@ -22,7 +23,6 @@ Stop: close this window, or stop-server.bat
 import http.client
 import json
 import os
-import re
 import secrets
 import socket
 import subprocess
@@ -215,17 +215,14 @@ def strata_key() -> str:
 # --------------------------------------------------------------------------
 GATE_COOKIE = "strata_key"
 
-# The app bundle gates chat writes on a loopback-only origin regex. Widen it to
-# private LAN ranges in the JavaScript we serve (see _proxy). Strata's files on
-# disk are never touched.
-_LAN_ALT = (r"192\.168(\.\d{1,3}){2}|10(\.\d{1,3}){3}|"
-            r"172\.(?:1[6-9]|2[0-9]|3[01])(\.\d{1,3}){2}")
-_LAN_WIDE_JS = (r"/^(localhost|127(\.\d{1,3}){3}|\[?::1\]?|" + _LAN_ALT + r")$/i")
-_LOOPBACK_LITERALS = (
-    r"/^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i",
-    r"/^(localhost|127(\.\d{1,3}){3})$/i",
-)
-_LOOPBACK_RES = tuple(re.compile(re.escape(lit)) for lit in _LOOPBACK_LITERALS)
+# We deliberately do NOT rewrite the app's JavaScript. The bundle's only
+# loopback-only gate (folder-pick.ts, pageIsOnThisComputer) is Strata's own
+# protection: folder windows open on the PC's screen, so pages opened from
+# another device cannot use them. An early version of this proxy widened that
+# regex to LAN ranges, which re-enabled desktop-only folder controls on the
+# phone - clicking them popped a dialog on the PC. Remote-origin adjustments
+# are done with REMOTE_UI_ADJUST below instead: it only hides controls whose
+# target is the PC. Strata's files on disk are never touched either way.
 
 # crypto.randomUUID is a secure-context-only API: on http://<LAN IP> it is
 # undefined, and the app's send path calls it before any request, so sending
@@ -240,6 +237,36 @@ SECURE_CONTEXT_POLYFILL = (
     "return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);};}"
     "</script>"
 )
+
+# Controls that open a folder window on the PC running Strata are dead ends on
+# a phone: the dialog appears on the PC's screen, not the phone's. Strata hides
+# its own Skills folder button on non-localhost pages (pageIsOnThisComputer),
+# but the chat folder pill, the composer folder chip and the sidebar "Add a
+# workspace folder" button are not gated upstream, so on remote pages we hide
+# those three with injected CSS. Localhost pages are untouched. The hooks
+# (chat-folder-pill, folderchip, #app-sidebar .ws__head + the folder-plus icon
+# href) come from the app's own component tree and survive minification; the
+# icon href is not translated, so the sidebar rule is locale-independent.
+REMOTE_UI_ADJUST = """<script>
+(function () {
+  try {
+    if (/^(localhost|127(\\.\\d{1,3}){3}|\\[?::1\\])$/i.test(location.hostname)) return;
+    var css = "button.chat-folder-pill,.folderchip{display:none!important}"
+      + "#app-sidebar .ws__head button:has(use[href*='#i-folder-plus']){display:none!important}";
+    function srRemoteAdjust() {
+      var s = document.getElementById("sr-remote-css");
+      if (!s) {
+        s = document.createElement("style");
+        s.id = "sr-remote-css";
+        s.textContent = css;
+        document.head.appendChild(s);
+      }
+    }
+    srRemoteAdjust();
+    new MutationObserver(srRemoteAdjust).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) { /* never break the page */ }
+})();
+</script>"""
 
 _GATE_TEMPLATE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -443,20 +470,12 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
         ctype = next((v for k, v in raw_headers if k.lower() == "content-type"), "")
         cencoding = next((v for k, v in raw_headers if k.lower() == "content-encoding"), "")
 
-        # The app bundle gates chat writes on a loopback-only origin regex;
-        # widen it in the JavaScript we serve so LAN phones can send.
-        js = None
-        if ("javascript" in ctype or self.path.endswith(".js")) and not cencoding:
-            try:
-                js = resp.read(8 << 20)
-            except (OSError, http.client.HTTPException):
-                js = None
-
-        # HTML pages get the secure-context polyfill injected. (The optional
-        # token meta injection is off by default: with the meta present the
-        # app believes it is the signed-in desktop window and takes window-only
-        # code paths a plain browser cannot complete. Header injection below
-        # covers authentication either way. STRATA_REMOTE_META=1 re-enables it.)
+        # HTML pages get the secure-context polyfill and the remote-UI adjust
+        # script injected. (The optional token meta injection is off by default:
+        # with the meta present the app believes it is the signed-in desktop
+        # window and takes window-only code paths a plain browser cannot
+        # complete. Header injection below covers authentication either way.
+        # STRATA_REMOTE_META=1 re-enables it.)
         html = None
         inject_meta = os.environ.get("STRATA_REMOTE_META", "0") != "0"
         if "text/html" in ctype and not cencoding:
@@ -489,25 +508,9 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
             self.wfile.write(snippet)
             return
 
-        if js is not None:
-            text = js.decode("utf-8", "replace")
-            for rx in _LOOPBACK_RES:
-                text = rx.sub(lambda m: _LAN_WIDE_JS, text)
-            out = text.encode("utf-8")
-            self.send_response(resp.status, resp.reason or "")
-            for k, v in headers.items():
-                if k.lower() != "content-type":
-                    self.send_header(k, v)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(out)))
-            self.end_headers()
-            try:
-                self.wfile.write(out)
-            except OSError:
-                pass
-        elif html is not None:
+        if html is not None:
             text = html.decode("utf-8", "replace")
-            inject = SECURE_CONTEXT_POLYFILL
+            inject = SECURE_CONTEXT_POLYFILL + REMOTE_UI_ADJUST
             if inject_meta and token:
                 inject += f'<meta name="strata-token" content="{token}">'
             low = text.lower()
