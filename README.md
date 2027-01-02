@@ -62,6 +62,21 @@ The icons ship in `pwa/` (Strata's own artwork) and are served from
 `/__pwa/`. `tools/make-icons.py` is a standard-library-only fallback
 generator — note that running it *overwrites* the official icons.
 
+### Android app (no browser bar)
+
+Chrome only allows true full-screen *installs* over HTTPS, which this
+LAN-only proxy deliberately doesn't do. So for a no-browser-chrome experience
+there is `tools/build-android.ps1`: it builds **`StrataRemote.apk`**, a
+full-screen WebView shell (no Gradle, no Android Studio — only a JDK 17 and
+build-tools/platform zips under `..\.android-sdk\`). Copy `StrataRemote.apk`
+to the phone and open it (allow "install unknown apps").
+
+Nothing about your PC is baked into the APK, and nothing is ever broadcast:
+on first launch the app asks for the server address (`http://<PC IP>:8766`)
+and the access key, and remembers both. Long-press the screen to change them
+(new PC IP, rotated key). The only network traffic is the WebView talking to
+your own proxy — the key is never sent anywhere else.
+
 ## How it works (30-second version)
 
 - The server finds Strata's local app server on your PC and proxies it to your

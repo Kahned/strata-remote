@@ -8,3 +8,9 @@ __pycache__/
 # runtime log (auto-start mode has no console)
 strata-remote.log
 strata-remote.log.1
+
+# android build artifacts (reproduce with tools/build-android.ps1)
+StrataRemote.apk
+android/build/
+android/res/drawable/
+android/strata-remote.jks
