@@ -23,6 +23,7 @@ Stop: close this window, or stop-server.bat
 import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -293,6 +294,62 @@ REMOTE_UI_ADJUST = """<script>
 })();
 </script>"""
 
+# --------------------------------------------------------------------------
+# PWA: "install as an app" support
+# --------------------------------------------------------------------------
+# Icons and the manifest live in pwa/ (regenerate with tools/make-icons.py)
+# and are served from /__pwa/, ungated like /__key: they hold nothing secret.
+# Over http://<LAN IP> browsers cannot complete a full PWA install (that needs
+# HTTPS), but the injected head tags still give Android's "Add to Home screen"
+# a proper name and icon, and give iOS a real standalone home-screen app via
+# apple-mobile-web-app-capable + apple-touch-icon. Note: home-screen apps keep
+# their own cookie jar, so the access key is entered once inside the app.
+PWA_DIR = ROOT / "pwa"
+
+PWA_MANIFEST = """{
+  "name": "Strata",
+  "short_name": "Strata",
+  "description": "Strata on your phone, served from your own PC.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0e1113",
+  "theme_color": "#0e1113",
+  "icons": [
+    {"src": "/__pwa/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/__pwa/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/__pwa/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}"""
+
+# Strata's own pages already carry their <link rel="manifest"> and
+# <link rel="apple-touch-icon"> (pointing at the desktop app's assets, whose
+# manifest has no standalone/start_url). Two manifests or two touch icons in
+# one document make browsers pick the first one, which is often not the one we
+# intend, and can leave "Add to Home screen" with a grey placeholder. Drop
+# theirs so only ours remain.
+_PWA_LINK_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
+
+
+def _drop_their_pwa_links(text: str) -> str:
+    def keep(m):
+        tag = m.group(0).lower()
+        if "manifest" in tag or "apple-touch-icon" in tag:
+            return ""
+        return m.group(0)
+    return _PWA_LINK_RE.sub(keep, text)
+
+
+PWA_HEAD = (
+    '<link rel="manifest" href="/__pwa/manifest.json">'
+    '<meta name="theme-color" content="#0e1113">'
+    '<meta name="mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
+    '<meta name="apple-mobile-web-app-title" content="Strata">'
+    '<link rel="apple-touch-icon" href="/__pwa/apple-touch-icon.png">'
+)
+
 _GATE_TEMPLATE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -320,8 +377,11 @@ _GATE_TEMPLATE = """<!doctype html>
 
 
 def gate_form(error: bool = False) -> bytes:
+    # PWA tags here too: a shortcut created from the unlock page must still
+    # get the icon, otherwise the phone stores a grey placeholder.
     err = '<span class="err"> That key was rejected.</span>' if error else ""
-    return _GATE_TEMPLATE.replace("__ERR__", err).encode()
+    return _GATE_TEMPLATE.replace("__ERR__", err).replace(
+        "</head>", PWA_HEAD + "</head>").encode()
 
 
 NOT_RUNNING_PAGE = """<!doctype html>
@@ -383,11 +443,38 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # ---------- PWA assets ----------
+    _PWA_TYPES = {
+        "manifest.json": "application/manifest+json; charset=utf-8",
+        "icon-192.png": "image/png",
+        "icon-512.png": "image/png",
+        "maskable-512.png": "image/png",
+        "apple-touch-icon.png": "image/png",
+    }
+
+    def _serve_pwa(self, path: str) -> None:
+        name = path[len("/__pwa/"):]
+        ctype = self._PWA_TYPES.get(name)
+        if not ctype:
+            self._simple(404, b"not found", "text/plain; charset=utf-8")
+            return
+        if name == "manifest.json":
+            self._simple(200, PWA_MANIFEST.encode(), ctype)
+            return
+        try:
+            self._simple(200, (PWA_DIR / name).read_bytes(), ctype)
+        except OSError:
+            self._simple(404, b"icon missing - run tools/make-icons.py",
+                         "text/plain; charset=utf-8")
+
     # ---------- routing ----------
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/__key":
             self._simple(200, gate_form())
+            return
+        if url.path.startswith("/__pwa/"):
+            self._serve_pwa(url.path)
             return
         if not self._authorized():
             # one-shot unlock via ?k=...
@@ -450,7 +537,8 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
             if self.path.startswith("/api/"):
                 self._simple(502, b'{"error":"Strata is not running"}', "application/json")
             else:
-                self._simple(200, NOT_RUNNING_PAGE.encode())
+                self._simple(200, NOT_RUNNING_PAGE.replace(
+                    "</head>", PWA_HEAD + "</head>").encode())
             return
         if not ensure_token():
             print("Note: no Strata window token yet — read-only until it is recovered.",
@@ -534,8 +622,8 @@ class StrataProxyHandler(QuietHandlerMixin, BaseHTTPRequestHandler):
             return
 
         if html is not None:
-            text = html.decode("utf-8", "replace")
-            inject = SECURE_CONTEXT_POLYFILL + REMOTE_UI_ADJUST
+            text = _drop_their_pwa_links(html.decode("utf-8", "replace"))
+            inject = SECURE_CONTEXT_POLYFILL + PWA_HEAD + REMOTE_UI_ADJUST
             if inject_meta and token:
                 inject += f'<meta name="strata-token" content="{token}">'
             low = text.lower()
