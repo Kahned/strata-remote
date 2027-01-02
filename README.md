@@ -72,7 +72,7 @@ build-tools/platform zips under `..\.android-sdk\`). Copy `StrataRemote.apk`
 to the phone and open it (allow "install unknown apps").
 
 Nothing about your PC is baked into the APK, and nothing is ever broadcast:
-on first launch the app asks for the server address (`http://<PC IP>:8766`)
+on first launch the app asks for the server address (`http://<PC IP>:<Strata Remote Port>`)
 and the access key, and remembers both. Long-press the screen to change them
 (new PC IP, rotated key). The only network traffic is the WebView talking to
 your own proxy — the key is never sent anywhere else.
