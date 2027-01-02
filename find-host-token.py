@@ -113,14 +113,15 @@ def test_token(port, tok):
 
 
 def find_host():
-    """Return (pid, port) of the running Strata app host, or (None, None)."""
+    """Return (pid, port) of the running Strata app host, or (None, None).
+    The host may listen on several ports; the UI port answers /api/health."""
     ps = (
         "$p = Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
         "Where-Object { $_.CommandLine -like '*host\\server\\index.mjs*' } | "
         "Select-Object -First 1 -ExpandProperty ProcessId; "
-        "if ($p) { $port = (Get-NetTCPConnection -OwningProcess $p -State Listen "
-        "-ErrorAction SilentlyContinue | Select-Object -First 1).LocalPort; "
-        "if ($port) { Write-Output \"$p $port\" } }"
+        "if ($p) { $ports = @(Get-NetTCPConnection -OwningProcess $p -State Listen "
+        "-ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort); "
+        "if ($ports) { Write-Output ((@($p) + $ports) -join ' ') } }"
     )
     out = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ps],
@@ -129,10 +130,20 @@ def find_host():
     if not out:
         return None, None
     try:
-        pid_s, port_s = out.split()
-        return int(pid_s), int(port_s)
+        parts = out.split()
+        pid = int(parts[0])
+        ports = [int(x) for x in parts[1:]]
     except ValueError:
         return None, None
+    for port in ports:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/health")
+        try:
+            with urllib.request.urlopen(req, timeout=4) as r:
+                if r.status == 200:
+                    return pid, port
+        except Exception:
+            continue
+    return None, None
 
 
 def main():

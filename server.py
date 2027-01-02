@@ -94,9 +94,9 @@ _PS_FIND_HOST = (
     "$p = Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
     "Where-Object { $_.CommandLine -like '*host\\server\\index.mjs*' } | "
     "Select-Object -First 1 -ExpandProperty ProcessId; "
-    "if ($p) { $port = (Get-NetTCPConnection -OwningProcess $p -State Listen "
-    "-ErrorAction SilentlyContinue | Select-Object -First 1).LocalPort; "
-    "if ($port) { Write-Output \"$p $port\" } }"
+    "if ($p) { $ports = @(Get-NetTCPConnection -OwningProcess $p -State Listen "
+    "-ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort); "
+    "if ($ports) { Write-Output ((@($p) + $ports) -join ' ') } }"
 )
 
 
@@ -110,16 +110,36 @@ def _ps_out(command: str) -> str:
         return ""
 
 
+def _serves_ui(port) -> bool:
+    """True when this port is the app host's UI port (GET /api/health -> 200).
+    This build may listen on several ports; only one serves the app."""
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
+        conn.request("GET", "/api/health")
+        resp = conn.getresponse()
+        resp.read()
+        ok = resp.status == 200
+        conn.close()
+        return ok
+    except OSError:
+        return False
+
+
 def discover_host():
     """Return (pid, port) of the running Strata app host, or (None, None)."""
     out = _ps_out(_PS_FIND_HOST)
     if not out:
         return None, None
     try:
-        pid_s, port_s = out.split()
-        return int(pid_s), int(port_s)
+        parts = out.split()
+        pid = int(parts[0])
+        ports = [int(x) for x in parts[1:]]
     except ValueError:
         return None, None
+    for port in ports:
+        if _serves_ui(port):
+            return pid, port
+    return None, None
 
 
 def _probe(port, token):
