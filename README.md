@@ -44,6 +44,39 @@ changes its port.
 Remove it again with **`uninstall-autostart.bat`** (removes the startup entry
 and stops the running instance).
 
+### Install as an app on your phone
+
+The proxy serves a small web-app manifest (icon, name, theme) with every page,
+so the browser treats the Strata UI like an installable app:
+
+- **iPhone (Safari):** open the URL → Share → **Add to Home Screen**. You get a
+  standalone "Strata" icon (dark tile with strata layers); it opens full-screen
+  without Safari chrome. The home-screen app keeps its own cookies, so enter
+  the access key once inside it.
+- **Android (Chrome):** open the URL → menu → **Add to Home screen**. The icon
+  and name come from the manifest. A true full-screen *install* needs HTTPS,
+  which the LAN-only `http://` proxy deliberately doesn't do — the home-screen
+  shortcut is the honest trade-off.
+
+The icons ship in `pwa/` (Strata's own artwork) and are served from
+`/__pwa/`. `tools/make-icons.py` is a standard-library-only fallback
+generator — note that running it *overwrites* the official icons.
+
+### Android app (no browser bar)
+
+Chrome only allows true full-screen *installs* over HTTPS, which this
+LAN-only proxy deliberately doesn't do. So for a no-browser-chrome experience
+there is `tools/build-android.ps1`: it builds **`StrataRemote.apk`**, a
+full-screen WebView shell (no Gradle, no Android Studio — only a JDK 17 and
+build-tools/platform zips under `..\.android-sdk\`). Copy `StrataRemote.apk`
+to the phone and open it (allow "install unknown apps").
+
+Nothing about your PC is baked into the APK, and nothing is ever broadcast:
+on first launch the app asks for the server address (`http://<PC IP>:<Strata Remote Port>`)
+and the access key, and remembers both. Long-press the screen to change them
+(new PC IP, rotated key). The only network traffic is the WebView talking to
+your own proxy — the key is never sent anywhere else.
+
 ## How it works (30-second version)
 
 - The server finds Strata's local app server on your PC and proxies it to your
